@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+backend/data/*.json
+backend/data/*.tmp
+
+# Node / React
+node_modules/
+dist/
+.vite/
+
+# Flutter
+kavach_upi/.dart_tool/
+kavach_upi/build/
+kavach_upi/.flutter-plugins*
+kavach_upi/.packages
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

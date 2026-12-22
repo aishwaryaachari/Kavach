@@ -1,0 +1,47 @@
+services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGODB_URL=mongodb://mongo:27017
+      - MONGODB_DB=kavach_sim
+      - JWT_SECRET=kavach-hackathon-dev-secret-change-in-prod
+      - RISK_POLICY_HOLD_THRESHOLD=80
+      - RISK_POLICY_WARN_THRESHOLD=50
+    depends_on:
+      - mongo
+    restart: unless-stopped
+
+  dashboard:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./dashboard:/app
+    depends_on:
+      - backend
+
+  lending-platform:
+    image: node:20-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5174"
+    ports:
+      - "5174:5174"
+    volumes:
+      - ./lending-platform:/app
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
