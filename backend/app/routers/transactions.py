@@ -31,7 +31,7 @@ def list_transactions(limit: int = 100, upi_id: str | None = None):
 
 
 @router.post("/precheck")
-def precheck_payment(req: PrecheckRequest):
+async def precheck_payment(req: PrecheckRequest):
     """
     Pre-Payment Fraud Interception endpoint.
     Evaluates the recipient using the full hybrid risk engine BEFORE any funds move.
@@ -80,6 +80,23 @@ def precheck_payment(req: PrecheckRequest):
             "This account may be linked with fraudulent activity. "
             "Please verify carefully, do not send money if unsure, and contact Cyber Cell (1930) if you suspect a scam."
         )
+        existing_alert = db.find_one("fraud_alerts", {"entity_id": req.receiver_upi, "status": "open"})
+        if not existing_alert:
+            alert_doc = {
+                "alert_id": f"ALT-{secrets.token_hex(4).upper()}",
+                "entity_id": req.receiver_upi,
+                "title": f"Suspicious recipient intercepted: {req.receiver_upi}",
+                "risk_score": score,
+                "risk_category": assessment["risk_category"],
+                "severity": "critical" if score >= 80 else "high",
+                "status": "open",
+                "source": "precheck_interception",
+                "evidence": assessment["evidence"][:4],
+                "recommended_action": action,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            db.insert_one("fraud_alerts", alert_doc)
+            await ws_manager.broadcast("fraud_alert", alert_doc)
 
     return {
         "receiver_upi": req.receiver_upi,

@@ -83,6 +83,16 @@ def compute_entity_risk_assessment(
     graph_res = analyze_entity_graph_risk(G, entity_upi)
     graph_score = graph_res["graph_risk_score"]
 
+    # Detect freshly rotated alias UPI IDs linked to an unregulated/suspicious lending cluster
+    rotating_alias_links = [
+        rel for rel in relationships
+        if (rel.get("target_id") == entity_upi or rel.get("source_id") == entity_upi)
+        and rel.get("evidence_source") == "rotating_alias_sim"
+    ]
+    is_rotating_alias = bool(rotating_alias_links)
+    if is_rotating_alias:
+        graph_score = max(graph_score, 85)
+
     # 5. Loan-related risk
     entity_loan_txns = [
         t for t in transactions
@@ -121,7 +131,9 @@ def compute_entity_risk_assessment(
 
     # Mild floor boost when an entity has multiple high-signal engines firing simultaneously
     high_signals = sum(1 for s in [txn_score, drift_score, dna_score, graph_score, crypto_score] if s >= 60)
-    if high_signals >= 3:
+    if is_rotating_alias:
+        weighted = max(weighted, 74.0)
+    elif high_signals >= 3:
         weighted = max(weighted, 78.0)
     elif high_signals >= 2:
         weighted = max(weighted, 62.0)
@@ -154,6 +166,9 @@ def compute_entity_risk_assessment(
             f"({top['pattern_label']})."
         )
     evidence.extend(graph_res.get("evidence", []))
+    if is_rotating_alias:
+        evidence.insert(0, "This UPI ID was newly generated and is linked to an unverified lending network.")
+        evidence.insert(1, "Rotating payment identifiers are commonly used to bypass static blocklists.")
     if entity_crypto:
         evidence.append(f"{len(entity_crypto)} direct simulated transfer(s) to crypto exchange destination(s).")
     if false_pos:
