@@ -21,16 +21,18 @@
               │  ├── Lending & Digital Loan App X-Ray Service
               │  ├── Intelligence Engine (IF, XGBoost/RF, Drift, Scam DNA, NetworkX, Lifecycle)
               │  ├── 9-Agent Investigation Orchestrator (StateGraph / LangGraph compatible)
+              │  ├── Explainable Conversation Scam Detector (offline NLP/rules)
+              │  ├── Emergency Protection Service (payment freeze + complaint draft)
               │  └── Deterministic Synthetic Seed & Scam Lifecycle Simulator
               ▼
    ┌──────────────────────────────────────────────────────────────┐
-   │  Data Layer (19 MongoDB Collections)                         │
+   │  Data Layer (21 MongoDB Collections)                         │
    │  PyMongo/MongoDB when MONGODB_URL is set, or automatic       │
    │  JSON-persisted MongoDB-compatible store for zero-setup dev  │
    └──────────────────────────────────────────────────────────────┘
 ```
 
-## 2. Database Collections (19)
+## 2. Database Collections (21)
 
 | # | Collection | Purpose | Key Indexes |
 |---|---|---|---|
@@ -53,6 +55,8 @@
 | 17 | `investigation_feedback` | Investigator labels (`confirmed_suspicious`, `suspected`, `false_positive`, `needs_investigation`) | `alert_id`, `created_at` |
 | 18 | `audit_logs` | Immutable security, transaction, policy, and model-feedback audit trail | `actor_id`, `action`, `timestamp` |
 | 19 | `simulation_scenarios` | Repeatable scam simulator configurations and run states | `scenario_id` (unique) |
+| 20 | `conversation_analyses` | Explainable phrase-level scam detection on pasted WhatsApp/SMS/Telegram messages | `analysis_id` (unique) |
+| 21 | `emergency_sessions` | Active/historical Emergency Protection freezes, reports, and official guidance | `session_id` (unique), `status` |
 
 ## 3. Core API Contract Summary
 
@@ -71,7 +75,9 @@
 - `GET /api/investigations`, `POST /api/investigations`, `PATCH /api/investigations/{id}`, `POST /api/investigations/feedback`, `GET /api/investigations/audit-logs`, `GET /api/investigations/model-metrics`
 - `GET /api/agents/status`, `POST /api/agents/investigate/{entity_id}`
 - `GET /api/simulator/scenarios`, `POST /api/simulator/{scenario_id}/start`, `POST /api/simulator/pause`, `POST /api/simulator/reset`, `POST /api/simulator/replay`, `POST /api/simulator/demo`
-- `WS /ws/events` — Real-time transactions, alerts, agent logs, and simulator status
+- `GET /api/conversation/examples`, `POST /api/conversation/analyze`, `GET /api/conversation/analyses` — **AI Scam Conversation Detector** (pre-payment phrase-level explanation)
+- `GET /api/emergency/resources`, `GET /api/emergency/status`, `GET /api/emergency/sessions`, `POST /api/emergency/activate`, `POST /api/emergency/deactivate`, `POST /api/emergency/report` — **Emergency Financial Protection Mode** (enforced in `/api/transactions/send` with HTTP 423)
+- `WS /ws/events` — Real-time transactions, alerts, conversation analyses, emergency protection events, agent logs, and simulator status
 
 ## 4. End-to-End Hackathon Demonstration Script
 
@@ -80,3 +86,5 @@
 3. In the Dashboard **Simulator**, click **Run Full Hackathon Demo** (or start `merchant_mule_account`). Watch live transactions hit the WebSocket feed, merchant drift spike, Scam DNA cluster match, cross-domain graph expand, and all 9 specialist agents run and produce an explainable report.
 4. Open **KAVACH UPI** (Flutter app) and try paying `sharma.mart@kavach` ₹15,000. Pre-Payment Fraud Interception displays the live risk score, evidence bullets, and policy action (warn/hold/reject).
 5. In the Dashboard **Investigations** tab, review the money trail (clearly separating *Observed*, *Inferred*, and *Predicted* hops), add investigator notes, and submit controlled feedback (`confirmed_suspicious` or `false_positive`).
+6. Open **Scam Message Detector** in the Dashboard (or **Scam Detector** in KAVACH UPI), paste a suspicious WhatsApp/SMS/Telegram message (or click a demo sample), and see the exact sentences, phrases, manipulation tactics, and extracted UPI IDs/links/deadlines highlighted with plain-language explanations.
+7. From a high-risk analysis, tap **Activate Emergency Protection** (or the dedicated red emergency button in KAVACH UPI). Simulated outgoing payments are paused at the backend, fraud-prevention instructions and bank-contact steps are shown, a suspicious transaction report and complaint draft are generated, and official Indian cybercrime reporting details (1930 · cybercrime.gov.in) are displayed. Deactivate protection when safe.

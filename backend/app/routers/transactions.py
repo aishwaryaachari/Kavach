@@ -10,6 +10,11 @@ from app.database import db
 from app.intelligence.risk_engine import compute_entity_risk_assessment
 from app.models.schemas import PrecheckRequest, ReportSuspiciousRequest, SendTransactionRequest
 from app.security import get_current_user, record_audit_log
+from app.services.emergency_service import (
+    OFFICIAL_RESOURCES,
+    check_payment_allowed,
+    get_active_emergency,
+)
 from app.services.ledger_service import execute_atomic_transfer
 from app.services.ws_manager import ws_manager
 
@@ -72,6 +77,25 @@ async def precheck_payment(req: PrecheckRequest):
     score = assessment["risk_score"]
     action = assessment["recommended_action"]
 
+    emergency = get_active_emergency(upi_id=req.sender_upi)
+    emergency_info = None
+    if emergency:
+        emergency_info = {
+            "active": True,
+            "scope": emergency.get("scope"),
+            "session_id": emergency.get("session_id"),
+            "expires_at": emergency.get("expires_at"),
+            "message": "Emergency Protection Mode is active: simulated outgoing payments are paused.",
+            "official_resources": OFFICIAL_RESOURCES,
+        }
+        if emergency.get("scope") == "global":
+            action = "reject"
+            score = 100
+            emergency_info["message"] = (
+                "Global Emergency Protection Mode is active. All simulated outgoing payments "
+                "are paused until an administrator deactivates protection."
+            )
+
     warning_title = None
     user_message = None
     if score >= settings.warn_threshold:
@@ -108,8 +132,11 @@ async def precheck_payment(req: PrecheckRequest):
         "risk_category": assessment["risk_category"],
         "confidence": assessment["confidence"],
         "recommended_action": action,
-        "can_proceed_with_confirmation": action in {"allow", "warn", "hold"},
+        "can_proceed_with_confirmation": action in {"allow", "warn", "hold"} and not (
+            emergency_info and emergency_info["scope"] == "global"
+        ),
         "blocked_by_policy": action == "reject",
+        "emergency_protection": emergency_info,
         "evidence": assessment["evidence"],
         "contributing_factors": assessment["contributing_factors"],
         "explanation": assessment["explanation"],
@@ -130,6 +157,19 @@ async def send_payment(req: SendTransactionRequest, user: dict = Depends(get_cur
     sender_upi = req.sender_upi or user.get("upi_id")
     if not sender_upi:
         raise HTTPException(status_code=400, detail="Sender UPI ID is required")
+
+    # Emergency Protection Mode: hard pause on all simulated outgoing payments
+    protection = check_payment_allowed(user_id=user["user_id"], upi_id=sender_upi)
+    if not protection["allowed"]:
+        record_audit_log(
+            user["user_id"],
+            user["role"],
+            "emergency_payment_blocked",
+            "emergency_session",
+            protection["session_id"],
+            {"receiver_upi": req.receiver_upi, "amount": req.amount},
+        )
+        raise HTTPException(status_code=423, detail=protection)
 
     # Enforce manual block before anything else
     recv_wallet = db.find_one("wallets", {"upi_id": req.receiver_upi})

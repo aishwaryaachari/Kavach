@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api/kavach_api.dart';
+import 'widgets/safety_tools.dart';
 
 void main() {
   runApp(const KavachUpiApp());
@@ -473,6 +474,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late Map<String, dynamic> _wallet;
   List<dynamic> _txns = [];
   bool _showBalance = false;
+  Map<String, dynamic>? _emergencyActive;
   final _searchCtrl = TextEditingController();
   final Set<String> _seenTxnIds = {};
 
@@ -528,10 +530,14 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           }
         }
-        setState(() {
-          _wallet = w;
-          _txns = t;
-        });
+        final em = await widget.api.emergencyStatus();
+        if (mounted) {
+          setState(() {
+            _wallet = w;
+            _txns = t;
+            _emergencyActive = em['active'] == true ? em['session'] as Map<String, dynamic>? : null;
+          });
+        }
       }
     } catch (_) {}
   }
@@ -564,8 +570,30 @@ class _HomeScreenState extends State<HomeScreen> {
         presetUpi: presetUpi ?? _searchCtrl.text.trim(),
         presetName: presetName,
         presetAmount: presetAmount ?? '',
+        emergencyActive: _emergencyActive,
         onComplete: _refresh,
       ),
+    );
+  }
+
+  void _openConversationSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ConversationDetectorSheet(
+        api: widget.api,
+        onProtectionActivated: _refresh,
+      ),
+    );
+  }
+
+  void _openEmergencySheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => EmergencyProtectionSheet(api: widget.api, onChanged: _refresh),
     );
   }
 
@@ -669,6 +697,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             icon: const Icon(Icons.qr_code_rounded, size: 20),
                           ),
                           const SizedBox(width: 8),
+                          IconButton(
+                            onPressed: _openEmergencySheet,
+                            tooltip: 'Emergency Protection Mode',
+                            style: IconButton.styleFrom(
+                              backgroundColor: _emergencyActive != null ? _appleRed : const Color(0xFFFFE5E5),
+                              foregroundColor: _emergencyActive != null ? Colors.white : _appleRed,
+                            ),
+                            icon: const Icon(Icons.warning_amber_rounded, size: 20),
+                          ),
+                          const SizedBox(width: 8),
                           PopupMenuButton<String>(
                             onSelected: (v) {
                               if (v == 'logout') _signOut();
@@ -696,6 +734,49 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
+
+              // Active Emergency Protection Banner
+              if (_emergencyActive != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+                    child: InkWell(
+                      onTap: _openEmergencySheet,
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFE5E5),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: _appleRed.withValues(alpha: 0.35)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.pause_circle_filled, color: _appleRed, size: 20),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Emergency Protection ON',
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _appleRed),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Outgoing payments paused · Tap for help & report',
+                                    style: TextStyle(fontSize: 11.5, color: _appleInk),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right_rounded, color: _appleRed, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
               // Apple Card–inspired Titanium Wallet Card
               SliverToBoxAdapter(
@@ -865,6 +946,36 @@ class _HomeScreenState extends State<HomeScreen> {
                           icon: Icons.south_west_rounded,
                           label: 'Request',
                           onTap: _openRequestSheet,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Safety Tools: AI Conversation Detector + Emergency Protection
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _SafetyToolCard(
+                          icon: Icons.message_outlined,
+                          tint: _appleBlue,
+                          title: 'Scam Detector',
+                          subtitle: 'Check suspicious messages',
+                          onTap: _openConversationSheet,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _SafetyToolCard(
+                          icon: Icons.warning_amber_rounded,
+                          tint: _appleRed,
+                          title: 'Emergency Mode',
+                          subtitle: 'Pause payments & get help',
+                          onTap: _openEmergencySheet,
                         ),
                       ),
                     ],
@@ -1116,12 +1227,70 @@ class _ActionTile extends StatelessWidget {
   }
 }
 
+class _SafetyToolCard extends StatelessWidget {
+  const _SafetyToolCard({
+    required this.icon,
+    required this.tint,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color tint;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: tint.withValues(alpha: 0.18)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: tint.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, color: tint, size: 19),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _appleInk)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, maxLines: 2,
+                      style: const TextStyle(fontSize: 10, color: _appleSecondary, height: 1.2)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _PaySheet extends StatefulWidget {
   const _PaySheet({
     required this.api,
     required this.presetUpi,
     this.presetName,
     required this.presetAmount,
+    this.emergencyActive,
     required this.onComplete,
   });
 
@@ -1129,6 +1298,7 @@ class _PaySheet extends StatefulWidget {
   final String presetUpi;
   final String? presetName;
   final String presetAmount;
+  final Map<String, dynamic>? emergencyActive;
   final Future<void> Function() onComplete;
 
   @override
@@ -1169,10 +1339,58 @@ class _PaySheetState extends State<_PaySheet> {
     }
   }
 
+  Future<void> _showEmergencyPausedDialog() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Row(
+          children: [
+            Icon(Icons.pause_circle_filled, color: _appleRed, size: 24),
+            SizedBox(width: 8),
+            Expanded(child: Text('Emergency Protection Active',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: _appleInk))),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Outgoing payments are temporarily paused to protect you. Do not send money until you have verified the recipient and deactivated protection.',
+              style: TextStyle(fontSize: 13, color: _appleInk, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            const Text('• Call your bank fraud desk immediately if you already paid.',
+                style: TextStyle(fontSize: 12, color: _appleSecondary)),
+            const Text('• Preserve messages, UPI IDs, and transaction references.',
+                style: TextStyle(fontSize: 12, color: _appleSecondary)),
+            const Text('• Official helpline: 1930 · cybercrime.gov.in',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _appleRed)),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _appleRed, shape: const StadiumBorder()),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('I Understand'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _pay() async {
     final receiver = _upiCtrl.text.trim();
     final amount = double.tryParse(_amtCtrl.text.trim()) ?? 0;
     if (receiver.isEmpty || amount <= 0) return;
+
+    if (widget.emergencyActive != null) {
+      await _showEmergencyPausedDialog();
+      return;
+    }
 
     setState(() => _checking = true);
     try {
@@ -1307,7 +1525,11 @@ class _PaySheetState extends State<_PaySheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        if (e.toString().contains('423')) {
+          await _showEmergencyPausedDialog();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
       }
     } finally {
       if (mounted) setState(() => _checking = false);

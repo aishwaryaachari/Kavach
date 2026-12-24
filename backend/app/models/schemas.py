@@ -126,6 +126,43 @@ class PolicyUpdateRequest(BaseModel):
     reject_threshold: int = Field(ge=50, le=100)
 
 
+ConversationChannel = Literal["whatsapp", "sms", "telegram", "other"]
+EmergencyScope = Literal["user", "global"]
+
+
+class ConversationAnalyzeRequest(BaseModel):
+    message: str = Field(min_length=8, max_length=12000)
+    channel: ConversationChannel = "whatsapp"
+    sender: str | None = None
+
+
+class EmergencyActivateRequest(BaseModel):
+    reason: str = Field(default="Suspected fraud or coercion — temporary safety freeze", max_length=500)
+    duration_minutes: int = Field(default=30, ge=5, le=120)
+    scope: EmergencyScope = "user"
+    user_id: str | None = None
+    upi_id: str | None = None
+    conversation_analysis_id: str | None = None
+    target_upi: str | None = None
+    note: str | None = None
+
+
+class EmergencyDeactivateRequest(BaseModel):
+    session_id: str | None = None
+    user_id: str | None = None
+    upi_id: str | None = None
+
+
+class EmergencyReportRequest(BaseModel):
+    session_id: str | None = None
+    user_id: str | None = None
+    upi_id: str | None = None
+    target_upi: str | None = None
+    conversation_analysis_id: str | None = None
+    reason: str | None = None
+    note: str | None = None
+
+
 class RiskAssessmentResponse(BaseModel):
     assessment_id: str
     entity_id: str

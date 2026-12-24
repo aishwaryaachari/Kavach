@@ -80,6 +80,22 @@ def get_current_user(
     return safe
 
 
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict[str, Any] | None:
+    """Resolve the caller when a token is present, without requiring authentication."""
+    if credentials is None:
+        return None
+    try:
+        payload = decode_access_token(credentials.credentials)
+        user = db.find_one("users", {"user_id": payload.get("sub")})
+        if not user:
+            return None
+        return {k: v for k, v in user.items() if k not in {"password_hash", "_id"}}
+    except HTTPException:
+        return None
+
+
 def require_roles(allowed_roles: Iterable[str]):
     allowed = set(allowed_roles)
 

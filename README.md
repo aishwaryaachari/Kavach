@@ -4,16 +4,18 @@
 
 ## Components Built
 
-1. **Shared Backend (`backend/`)** — Python FastAPI + WebSockets + JWT RBAC + 19 MongoDB collections (PyMongo when `MONGODB_URL` is set, automatic persistent JSON fallback for zero-setup local dev)
+1. **Shared Backend (`backend/`)** — Python FastAPI + WebSockets + JWT RBAC + 21 MongoDB collections (PyMongo when `MONGODB_URL` is set, automatic persistent JSON fallback for zero-setup local dev)
    - Atomic double-entry wallet ledger with idempotency keys
    - Pre-Payment Fraud Interception (`/api/transactions/precheck`)
    - Digital Loan App X-Ray (`/api/lending/xray`)
    - Hybrid Intelligence Engine: Isolation Forest, Merchant Drift, Scam DNA, NetworkX Fraud Graph, Predictive Money Trail, 7-Stage Scam Lifecycle, Explainable 0–100 Risk Engine
    - 9-Agent Multi-Agent Investigation Orchestrator
    - 6-Scenario Scam Lifecycle Simulator + One-Click Hackathon Demo
+   - **AI Scam Conversation Detector** (`/api/conversation/analyze`) — explainable phrase-level highlighting of manipulation, urgency, fake rewards, payment requests, OTP/PIN harvesting, and impersonation in pasted WhatsApp/SMS/Telegram messages
+   - **Emergency Financial Protection Mode** (`/api/emergency/*`) — backend-enforced temporary pause on simulated outgoing payments, instant fraud-prevention instructions, suspicious transaction report & complaint draft, and official Indian cybercrime reporting guidance (1930 / cybercrime.gov.in)
 2. **Central Intelligence Dashboard (`dashboard/`)** — React + Tailwind CSS + Recharts + Cytoscape.js (`http://localhost:5173`)
 3. **Digital Lending Platform (`lending-platform/`)** — React + Tailwind CSS (`http://localhost:5174`)
-4. **KAVACH UPI Mobile App (`kavach_upi/`)** — Flutter app with simulated wallet, transaction history, suspicious recipient reporting, and real-time Pre-Payment Fraud Interception warning dialog
+4. **KAVACH UPI Mobile App (`kavach_upi/`)** — Flutter app with simulated wallet, transaction history, suspicious recipient reporting, real-time Pre-Payment Fraud Interception warning dialog, AI Scam Conversation Detector, and dedicated Emergency Protection button
 
 ## Quick Start (Local)
 

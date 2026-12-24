@@ -10,6 +10,8 @@ from app.database import db
 from app.routers import (
     agents,
     auth,
+    conversation,
+    emergency,
     intelligence,
     investigations,
     lending,
@@ -52,6 +54,8 @@ app.include_router(intelligence.router)
 app.include_router(investigations.router)
 app.include_router(agents.router)
 app.include_router(simulator.router)
+app.include_router(conversation.router)
+app.include_router(emergency.router)
 
 
 @app.get("/")

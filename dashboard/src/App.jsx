@@ -3,22 +3,25 @@ import {
   Shield, Activity, Network, Bot, Play, RotateCcw, Pause,
   Fingerprint, TrendingUp, FileSearch, RefreshCw, ChevronRight,
   ChevronDown, Bell, Settings, LayoutGrid, BarChart3, Lock,
-  Sparkles, ShieldCheck, X
+  Sparkles, ShieldCheck, X, MessageSquareWarning, ShieldAlert
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid
 } from 'recharts'
 import { apiGet, apiPost, apiPatch, WS_URL } from './api'
 import FraudGraph from './components/FraudGraph'
+import { ConversationDetectorView, EmergencyProtectionView } from './components/SafetyTools'
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', group: 'Security', icon: LayoutGrid },
   { id: 'live', label: 'Live Monitoring', group: 'Security', icon: Activity },
   { id: 'intelligence', label: 'Fraud Patterns', group: 'Security', icon: Fingerprint },
   { id: 'graph', label: 'Network Graph', group: 'Security', icon: Network },
+  { id: 'detector', label: 'Scam Message Detector', group: 'Security', icon: MessageSquareWarning },
   { id: 'agents', label: 'AI Agents', group: 'Operations', icon: Bot },
   { id: 'investigations', label: 'Investigations', group: 'Operations', icon: FileSearch },
   { id: 'blocks', label: 'Block Controls', group: 'Operations', icon: Lock },
+  { id: 'emergency', label: 'Emergency Protection', group: 'Operations', icon: ShieldAlert },
   { id: 'simulator', label: 'Scam Simulator', group: 'Operations', icon: Play },
 ]
 
@@ -98,6 +101,7 @@ export default function App() {
   const [toast, setToast] = useState(null)
   const [noteText, setNoteText] = useState({})
   const [range, setRange] = useState('7d')
+  const [emergencySession, setEmergencySession] = useState(null)
 
   const notify = (msg) => {
     setToast(msg)
@@ -106,7 +110,7 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [ov, tx, al, gr, dr, dna, lc, ag, inv, sc, mm, bl] = await Promise.all([
+      const [ov, tx, al, gr, dr, dna, lc, ag, inv, sc, mm, bl, em] = await Promise.all([
         apiGet('/api/intelligence/overview'),
         apiGet('/api/transactions?limit=80'),
         apiGet('/api/intelligence/alerts'),
@@ -119,7 +123,9 @@ export default function App() {
         apiGet('/api/simulator/scenarios'),
         apiGet('/api/investigations/model-metrics'),
         apiGet('/api/investigations/blocked'),
+        apiGet('/api/emergency/status'),
       ])
+      setEmergencySession(em.active ? em.session : null)
       setBlockedList(bl.blocked || [])
       setOverview(ov)
       setTxns(tx.transactions || [])
@@ -152,7 +158,7 @@ export default function App() {
           if (msg.event === 'transaction' && msg.data) {
             setTxns((prev) => [msg.data, ...prev.slice(0, 99)])
             setLatestTxn(msg.data)
-          } else if (['simulator_update', 'agent_investigation_complete', 'fraud_alert'].includes(msg.event)) {
+          } else if (['simulator_update', 'agent_investigation_complete', 'fraud_alert', 'conversation_analysis', 'emergency_protection'].includes(msg.event)) {
             refreshAll()
           }
         } catch {}
@@ -358,6 +364,8 @@ export default function App() {
               { id: 'intelligence', icon: Lock },
               { id: 'agents', icon: Sparkles },
               { id: 'investigations', icon: ShieldCheck },
+              { id: 'detector', icon: MessageSquareWarning },
+              { id: 'emergency', icon: ShieldAlert },
             ].map(({ id, icon: Icon }) => (
               <button
                 key={id}
@@ -450,6 +458,14 @@ export default function App() {
               <span className="text-zinc-200 font-medium">{activeNav.label}</span>
             </div>
             <div className="flex items-center gap-2">
+              {emergencySession && (
+                <button
+                  onClick={() => setTab('emergency')}
+                  className="px-3 py-1 rounded-md bg-red-600/20 border border-red-600/50 text-red-300 text-[11px] font-semibold flex items-center gap-1.5"
+                >
+                  <ShieldAlert className="w-3 h-3" /> PROTECTION ACTIVE
+                </button>
+              )}
               <button
                 onClick={runDemo}
                 disabled={busy}
@@ -1010,6 +1026,14 @@ export default function App() {
                   )}
                 </div>
               </div>
+            )}
+
+            {tab === 'detector' && (
+              <ConversationDetectorView onProtectionActivated={() => { notify('Emergency Protection Mode activated.'); refreshAll() }} />
+            )}
+
+            {tab === 'emergency' && (
+              <EmergencyProtectionView onStatusChange={(session) => setEmergencySession(session)} />
             )}
 
             {tab === 'simulator' && (

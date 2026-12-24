@@ -122,4 +122,90 @@ class KavachApi {
     if (res.statusCode >= 400) throw Exception('Report failed');
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
+
+  Future<Map<String, dynamic>> analyzeConversation({
+    required String message,
+    String channel = 'whatsapp',
+    String? sender,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/conversation/analyze'),
+      headers: _headers,
+      body: jsonEncode({
+        'message': message,
+        'channel': channel,
+        if (sender != null && sender.isNotEmpty) 'sender': sender,
+      }),
+    );
+    if (res.statusCode >= 400) {
+      throw Exception('Conversation analysis failed: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<List<dynamic>> conversationExamples() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/conversation/examples'), headers: _headers);
+    if (res.statusCode >= 400) throw Exception('Failed to load examples');
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return (data['samples'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> emergencyStatus() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/emergency/status'), headers: _headers);
+    if (res.statusCode >= 400) throw Exception('Failed to load protection status');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> activateEmergency({
+    String reason = 'Suspected fraud — temporary safety freeze',
+    int durationMinutes = 30,
+    String? conversationAnalysisId,
+    String? targetUpi,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/emergency/activate'),
+      headers: _headers,
+      body: jsonEncode({
+        'reason': reason,
+        'duration_minutes': durationMinutes,
+        'scope': 'user',
+        if (conversationAnalysisId != null) 'conversation_analysis_id': conversationAnalysisId,
+        if (targetUpi != null) 'target_upi': targetUpi,
+      }),
+    );
+    if (res.statusCode >= 400) {
+      throw Exception('Could not activate protection: ${res.body}');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> deactivateEmergency({String? sessionId}) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/emergency/deactivate'),
+      headers: _headers,
+      body: jsonEncode({if (sessionId != null) 'session_id': sessionId}),
+    );
+    if (res.statusCode >= 400) throw Exception('Could not deactivate protection');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> generateEmergencyReport({
+    String? targetUpi,
+    String? conversationAnalysisId,
+    String? reason,
+    String? note,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/emergency/report'),
+      headers: _headers,
+      body: jsonEncode({
+        if (targetUpi != null) 'target_upi': targetUpi,
+        if (conversationAnalysisId != null) 'conversation_analysis_id': conversationAnalysisId,
+        if (reason != null) 'reason': reason,
+        if (note != null) 'note': note,
+      }),
+    );
+    if (res.statusCode >= 400) throw Exception('Could not generate report');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
 }
