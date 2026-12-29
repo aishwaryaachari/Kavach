@@ -9,6 +9,7 @@ from app.config import settings
 from app.database import db
 from app.routers import (
     agents,
+    agreements,
     auth,
     conversation,
     emergency,
@@ -18,6 +19,7 @@ from app.routers import (
     merchants,
     simulator,
     transactions,
+    voice,
     wallets,
 )
 from app.services.seed_service import seed_database
@@ -55,6 +57,8 @@ app.include_router(investigations.router)
 app.include_router(agents.router)
 app.include_router(simulator.router)
 app.include_router(conversation.router)
+app.include_router(voice.router)
+app.include_router(agreements.router)
 app.include_router(emergency.router)
 
 

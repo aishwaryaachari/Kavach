@@ -3,7 +3,7 @@ import {
   Shield, Activity, Network, Bot, Play, RotateCcw, Pause,
   Fingerprint, TrendingUp, FileSearch, RefreshCw, ChevronRight,
   ChevronDown, Bell, Settings, LayoutGrid, BarChart3, Lock,
-  Sparkles, ShieldCheck, X, MessageSquareWarning, ShieldAlert
+  Sparkles, ShieldCheck, X, MessageSquareWarning, ShieldAlert, Mic, FileCheck2
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid
@@ -11,6 +11,7 @@ import {
 import { apiGet, apiPost, apiPatch, WS_URL } from './api'
 import FraudGraph from './components/FraudGraph'
 import { ConversationDetectorView, EmergencyProtectionView } from './components/SafetyTools'
+import { VoiceDetectorView, AgreementAnalyzerView } from './components/AdvancedSafetyTools'
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', group: 'Security', icon: LayoutGrid },
@@ -18,6 +19,8 @@ const NAV_ITEMS = [
   { id: 'intelligence', label: 'Fraud Patterns', group: 'Security', icon: Fingerprint },
   { id: 'graph', label: 'Network Graph', group: 'Security', icon: Network },
   { id: 'detector', label: 'Scam Message Detector', group: 'Security', icon: MessageSquareWarning },
+  { id: 'voice', label: 'AI Voice Scam Detector', group: 'Security', icon: Mic },
+  { id: 'agreement', label: 'Loan Agreement Analyzer', group: 'Security', icon: FileCheck2 },
   { id: 'agents', label: 'AI Agents', group: 'Operations', icon: Bot },
   { id: 'investigations', label: 'Investigations', group: 'Operations', icon: FileSearch },
   { id: 'blocks', label: 'Block Controls', group: 'Operations', icon: Lock },
@@ -158,7 +161,7 @@ export default function App() {
           if (msg.event === 'transaction' && msg.data) {
             setTxns((prev) => [msg.data, ...prev.slice(0, 99)])
             setLatestTxn(msg.data)
-          } else if (['simulator_update', 'agent_investigation_complete', 'fraud_alert', 'conversation_analysis', 'emergency_protection'].includes(msg.event)) {
+          } else if (['simulator_update', 'agent_investigation_complete', 'fraud_alert', 'conversation_analysis', 'voice_analysis', 'agreement_analysis', 'emergency_protection'].includes(msg.event)) {
             refreshAll()
           }
         } catch {}
@@ -365,6 +368,8 @@ export default function App() {
               { id: 'agents', icon: Sparkles },
               { id: 'investigations', icon: ShieldCheck },
               { id: 'detector', icon: MessageSquareWarning },
+              { id: 'voice', icon: Mic },
+              { id: 'agreement', icon: FileCheck2 },
               { id: 'emergency', icon: ShieldAlert },
             ].map(({ id, icon: Icon }) => (
               <button
@@ -1030,6 +1035,14 @@ export default function App() {
 
             {tab === 'detector' && (
               <ConversationDetectorView onProtectionActivated={() => { notify('Emergency Protection Mode activated.'); refreshAll() }} />
+            )}
+
+            {tab === 'voice' && (
+              <VoiceDetectorView onProtectionActivated={() => { notify('Emergency Protection Mode activated.'); refreshAll() }} />
+            )}
+
+            {tab === 'agreement' && (
+              <AgreementAnalyzerView onAnalysis={() => notify('Agreement analysed and saved.')} />
             )}
 
             {tab === 'emergency' && (

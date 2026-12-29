@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 RoleType = Literal["user", "merchant", "lender", "investigator", "admin"]
@@ -143,6 +143,7 @@ class EmergencyActivateRequest(BaseModel):
     user_id: str | None = None
     upi_id: str | None = None
     conversation_analysis_id: str | None = None
+    voice_analysis_id: str | None = None
     target_upi: str | None = None
     note: str | None = None
 
@@ -159,11 +160,28 @@ class EmergencyReportRequest(BaseModel):
     upi_id: str | None = None
     target_upi: str | None = None
     conversation_analysis_id: str | None = None
+    voice_analysis_id: str | None = None
     reason: str | None = None
     note: str | None = None
 
 
+class VoiceAnalyzeRequest(BaseModel):
+    transcript: str = Field(min_length=8, max_length=30000)
+    caller: str | None = None
+    channel: str = "phone"
+    duration_seconds: float | None = Field(default=None, ge=0.0, le=14400.0)
+
+
+class AgreementAnalyzeTextRequest(BaseModel):
+    text: str = Field(min_length=20, max_length=100000)
+    filename: str = "pasted-agreement.txt"
+    app_name: str | None = None
+    lender_id: str | None = None
+
+
 class RiskAssessmentResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     assessment_id: str
     entity_id: str
     risk_score: int = Field(ge=0, le=100)

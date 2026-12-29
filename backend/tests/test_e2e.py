@@ -124,7 +124,94 @@ def run_tests() -> None:
         assert sim_blocked.status_code == 423, sim_blocked.text
         client.post("/api/emergency/deactivate", json={})
 
-        # 13. Reset back to clean seeded state
+        # 13. AI Voice Scam Detector — impersonation / OTP phrase highlighting
+        voice_samples = client.get("/api/voice/examples").json()["samples"]
+        scam_call = next(s for s in voice_samples if s["id"] == "fake_bank_otp")
+        legit_call = next(s for s in voice_samples if s["id"] == "legitimate_call")
+        r = client.post("/api/voice/analyze-transcript", json={
+            "transcript": scam_call["transcript"],
+            "caller": scam_call["caller"],
+            "duration_seconds": scam_call["duration_seconds"],
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        voice = r.json()
+        assert voice["risk_score"] >= 80, f"Expected critical voice risk, got {voice['risk_score']}"
+        assert voice["impersonation_claims"] and voice["otp_requests"]
+        assert voice["highlights"] and all(h["timestamp_label"] for h in voice["highlights"])
+        assert "1930" in voice["official_resources"]["cyber_crime_helpline"]
+
+        r = client.post("/api/voice/analyze-transcript", json={
+            "transcript": legit_call["transcript"], "caller": legit_call["caller"],
+        }, headers=headers)
+        assert r.status_code == 200 and r.json()["risk_score"] < 35, r.text
+
+        demo_wav = client.get("/api/voice/demo-audio/fake_bank_otp")
+        assert demo_wav.status_code == 200 and demo_wav.content[:4] == b"RIFF"
+        r = client.post("/api/voice/analyze", files={
+            "file": ("call.wav", demo_wav.content, "audio/wav"),
+        }, data={
+            "transcript": scam_call["transcript"],
+            "caller": scam_call["caller"],
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        audio_result = r.json()
+        assert audio_result["audio_metadata"]["duration_seconds"] > 0
+        assert audio_result["risk_score"] >= 80
+
+        srt = (
+            "1\n00:00:00,000 --> 00:00:03,000\nI am calling from the RBI Bank Fraud Control Department.\n\n"
+            "2\n00:00:03,000 --> 00:00:06,000\nPlease read out the OTP you just received.\n"
+        )
+        r = client.post("/api/voice/analyze", files={
+            "file": ("call.srt", srt.encode("utf-8"), "text/plain"),
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        assert any(h["timestamp_label"] == "00:03" for h in r.json()["highlights"]), r.json()["highlights"]
+
+        # 14. Smart Loan Agreement Analyzer — clause extraction & PDF upload
+        agreement_samples = client.get("/api/lending/agreement/examples").json()["samples"]
+        predatory = next(s for s in agreement_samples if s["id"] == "predatory_loan")
+        regulated = next(s for s in agreement_samples if s["id"] == "regulated_loan")
+        r = client.post("/api/lending/agreement/analyze-text", json={
+            "text": predatory["text"], "filename": predatory["filename"],
+            "app_name": predatory["app_name"],
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        agr = r.json()
+        assert agr["risk_score"] >= 80, f"Expected critical agreement risk, got {agr['risk_score']}"
+        assert agr["fields"]["annual_interest_rate_pct"] == 42.0
+        assert agr["fields"]["processing_fee_amount"] == 6000.0
+        assert len(agr["fields"]["hidden_charges"]) >= 3
+        assert len(agr["fields"]["late_payment_penalties"]) >= 1
+        assert "READ_CONTACTS" in agr["fields"]["sensitive_permissions"]
+        assert agr["fields"]["tenure_days"] == 30
+        assert all(h.get("excerpt") and h.get("page") for h in agr["highlights"])
+        assert agr["xray"]["risk_score"] >= 60
+
+        sample_pdf = client.get("/api/lending/agreement/sample-file/predatory_loan")
+        assert sample_pdf.status_code == 200 and sample_pdf.content[:4] == b"%PDF"
+        r = client.post("/api/lending/agreement/analyze", files={
+            "file": ("agreement.pdf", sample_pdf.content, "application/pdf"),
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["risk_score"] >= 80 and r.json()["pages"] >= 1
+
+        r = client.post("/api/lending/agreement/analyze-text", json={
+            "text": regulated["text"], "filename": regulated["filename"],
+        }, headers=headers)
+        assert r.status_code == 200 and r.json()["risk_score"] < 35, r.text
+
+        # 15. Voice-linked emergency protection report
+        r = client.post("/api/emergency/activate", json={
+            "scope": "global", "voice_analysis_id": voice["analysis_id"],
+            "reason": "Impersonation and OTP request on call",
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["report"]["voice_evidence"]["analysis_id"] == voice["analysis_id"]
+        assert "1930" in r.json()["report"]["complaint_text"]
+        client.post("/api/emergency/deactivate", json={}, headers=headers)
+
+        # 16. Reset back to clean seeded state
         client.post("/api/simulator/reset")
 
         print(

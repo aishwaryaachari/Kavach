@@ -160,6 +160,7 @@ class KavachApi {
     String reason = 'Suspected fraud — temporary safety freeze',
     int durationMinutes = 30,
     String? conversationAnalysisId,
+    String? voiceAnalysisId,
     String? targetUpi,
   }) async {
     final res = await http.post(
@@ -170,6 +171,7 @@ class KavachApi {
         'duration_minutes': durationMinutes,
         'scope': 'user',
         if (conversationAnalysisId != null) 'conversation_analysis_id': conversationAnalysisId,
+        if (voiceAnalysisId != null) 'voice_analysis_id': voiceAnalysisId,
         if (targetUpi != null) 'target_upi': targetUpi,
       }),
     );
@@ -192,6 +194,7 @@ class KavachApi {
   Future<Map<String, dynamic>> generateEmergencyReport({
     String? targetUpi,
     String? conversationAnalysisId,
+    String? voiceAnalysisId,
     String? reason,
     String? note,
   }) async {
@@ -201,6 +204,7 @@ class KavachApi {
       body: jsonEncode({
         if (targetUpi != null) 'target_upi': targetUpi,
         if (conversationAnalysisId != null) 'conversation_analysis_id': conversationAnalysisId,
+        if (voiceAnalysisId != null) 'voice_analysis_id': voiceAnalysisId,
         if (reason != null) 'reason': reason,
         if (note != null) 'note': note,
       }),
@@ -208,4 +212,96 @@ class KavachApi {
     if (res.statusCode >= 400) throw Exception('Could not generate report');
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
+
+  Future<Map<String, dynamic>> _upload({
+    required String path,
+    required List<int> bytes,
+    required String filename,
+    Map<String, String> fields = const {},
+  }) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    req.fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final streamed = await req.send();
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode >= 400) throw Exception('Upload failed (${res.statusCode}): ${res.body}');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<List<dynamic>> voiceExamples() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/voice/examples'), headers: _headers);
+    if (res.statusCode >= 400) throw Exception('Failed to load voice examples');
+    return ((jsonDecode(res.body) as Map<String, dynamic>)['samples'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> analyzeVoiceTranscript({
+    required String transcript,
+    String? caller,
+    double? durationSeconds,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/voice/analyze-transcript'),
+      headers: _headers,
+      body: jsonEncode({
+        'transcript': transcript,
+        if (caller != null && caller.isNotEmpty) 'caller': caller,
+        if (durationSeconds != null) 'duration_seconds': durationSeconds,
+      }),
+    );
+    if (res.statusCode >= 400) throw Exception('Voice analysis failed: ${res.body}');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> analyzeVoiceFile({
+    required List<int> bytes,
+    required String filename,
+    String? transcript,
+    String? caller,
+  }) => _upload(
+        path: '/api/voice/analyze',
+        bytes: bytes,
+        filename: filename,
+        fields: {
+          if (transcript != null && transcript.isNotEmpty) 'transcript': transcript,
+          if (caller != null && caller.isNotEmpty) 'caller': caller,
+        },
+      );
+
+  Future<List<dynamic>> agreementExamples() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/lending/agreement/examples'), headers: _headers);
+    if (res.statusCode >= 400) throw Exception('Failed to load agreement examples');
+    return ((jsonDecode(res.body) as Map<String, dynamic>)['samples'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> analyzeAgreementText({
+    required String text,
+    String? filename,
+    String? appName,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/lending/agreement/analyze-text'),
+      headers: _headers,
+      body: jsonEncode({
+        'text': text,
+        if (filename != null) 'filename': filename,
+        if (appName != null && appName.isNotEmpty) 'app_name': appName,
+      }),
+    );
+    if (res.statusCode >= 400) throw Exception('Agreement analysis failed: ${res.body}');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> analyzeAgreementFile({
+    required List<int> bytes,
+    required String filename,
+    String? appName,
+  }) => _upload(
+        path: '/api/lending/agreement/analyze',
+        bytes: bytes,
+        filename: filename,
+        fields: {
+          if (appName != null && appName.isNotEmpty) 'app_name': appName,
+        },
+      );
 }

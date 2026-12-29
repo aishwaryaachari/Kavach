@@ -73,6 +73,7 @@ async def activate_protection(
         reason=req.reason,
         duration_minutes=req.duration_minutes,
         conversation_analysis_id=req.conversation_analysis_id,
+        voice_analysis_id=req.voice_analysis_id,
         target_upi=req.target_upi,
         note=req.note,
     )
@@ -119,6 +120,7 @@ def generate_report(
         upi_id=upi,
         target_upi=req.target_upi,
         conversation_analysis_id=req.conversation_analysis_id,
+        voice_analysis_id=req.voice_analysis_id,
         reason=req.reason,
         note=req.note,
         session_id=session_id,

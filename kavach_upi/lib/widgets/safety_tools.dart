@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api/kavach_api.dart';
@@ -36,6 +37,54 @@ Color _scoreColor(int? score) {
   if (s >= 60) return _amber;
   if (s >= 35) return const Color(0xFFB35300);
   return _green;
+}
+
+Widget _sectionTitle(String title, {IconData? icon}) {
+  return Row(
+    children: [
+      if (icon != null) ...[
+        Icon(icon, size: 16, color: _red),
+        const SizedBox(width: 6),
+      ],
+      Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _ink)),
+    ],
+  );
+}
+
+List<TextSpan> _highlightedMessage(String message, List<dynamic> highlights) {
+  final spans = <TextSpan>[];
+  final accepted = <Map<String, dynamic>>[];
+  final sorted = [...highlights]..sort((a, b) =>
+      ((a['start'] as int?) ?? 0).compareTo((b['start'] as int?) ?? 0));
+  for (final h in sorted) {
+    final start = (h['start'] as int?) ?? 0;
+    final end = (h['end'] as int?) ?? start;
+    if (start < 0 || end > message.length || end <= start) continue;
+    if (accepted.any((a) => start < (a['end'] as int) && (a['start'] as int) < end)) continue;
+    accepted.add(h as Map<String, dynamic>);
+  }
+  var cursor = 0;
+  for (final h in accepted) {
+    final start = h['start'] as int;
+    final end = h['end'] as int;
+    if (start > cursor) {
+      spans.add(TextSpan(text: message.substring(cursor, start)));
+    }
+    final color = _familyColor('${h['family'] ?? ''}');
+    spans.add(TextSpan(
+      text: message.substring(start, end),
+      style: TextStyle(
+        color: color,
+        backgroundColor: color.withValues(alpha: 0.14),
+        fontWeight: FontWeight.w700,
+      ),
+    ));
+    cursor = end;
+  }
+  if (cursor < message.length) {
+    spans.add(TextSpan(text: message.substring(cursor)));
+  }
+  return spans;
 }
 
 class ConversationDetectorSheet extends StatefulWidget {
@@ -142,54 +191,6 @@ class _ConversationDetectorSheetState extends State<ConversationDetectorSheet> {
     } finally {
       if (mounted) setState(() => _activating = false);
     }
-  }
-
-  List<TextSpan> _highlightedMessage(String message, List<dynamic> highlights) {
-    final spans = <TextSpan>[];
-    final accepted = <Map<String, dynamic>>[];
-    final sorted = [...highlights]..sort((a, b) =>
-        ((a['start'] as int?) ?? 0).compareTo((b['start'] as int?) ?? 0));
-    for (final h in sorted) {
-      final start = (h['start'] as int?) ?? 0;
-      final end = (h['end'] as int?) ?? start;
-      if (start < 0 || end > message.length || end <= start) continue;
-      if (accepted.any((a) => start < (a['end'] as int) && (a['start'] as int) < end)) continue;
-      accepted.add(h as Map<String, dynamic>);
-    }
-    var cursor = 0;
-    for (final h in accepted) {
-      final start = h['start'] as int;
-      final end = h['end'] as int;
-      if (start > cursor) {
-        spans.add(TextSpan(text: message.substring(cursor, start)));
-      }
-      final color = _familyColor('${h['family'] ?? ''}');
-      spans.add(TextSpan(
-        text: message.substring(start, end),
-        style: TextStyle(
-          color: color,
-          backgroundColor: color.withValues(alpha: 0.14),
-          fontWeight: FontWeight.w700,
-        ),
-      ));
-      cursor = end;
-    }
-    if (cursor < message.length) {
-      spans.add(TextSpan(text: message.substring(cursor)));
-    }
-    return spans;
-  }
-
-  Widget _sectionTitle(String title, {IconData? icon}) {
-    return Row(
-      children: [
-        if (icon != null) ...[
-          Icon(icon, size: 16, color: _red),
-          const SizedBox(width: 6),
-        ],
-        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _ink)),
-      ],
-    );
   }
 
   @override
@@ -850,6 +851,579 @@ class _EmergencyProtectionSheetState extends State<EmergencyProtectionSheet> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class VoiceDetectorSheet extends StatefulWidget {
+  const VoiceDetectorSheet({super.key, required this.api, this.onProtectionActivated});
+
+  final KavachApi api;
+  final VoidCallback? onProtectionActivated;
+
+  @override
+  State<VoiceDetectorSheet> createState() => _VoiceDetectorSheetState();
+}
+
+class _VoiceDetectorSheetState extends State<VoiceDetectorSheet> {
+  final _transcriptCtrl = TextEditingController();
+  final _callerCtrl = TextEditingController();
+  List<dynamic> _samples = [];
+  Map<String, dynamic>? _result;
+  PlatformFile? _picked;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSamples();
+  }
+
+  Future<void> _loadSamples() async {
+    try {
+      final samples = await widget.api.voiceExamples();
+      if (mounted) setState(() => _samples = samples);
+    } catch (_) {}
+  }
+
+  Future<void> _pickFile() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['wav', 'mp3', 'm4a', 'ogg', 'webm', 'txt', 'srt', 'vtt'],
+      withData: true,
+    );
+    if (res != null && res.files.isNotEmpty) {
+      setState(() {
+        _picked = res.files.first;
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _analyze({Map<String, dynamic>? sample}) async {
+    if (sample == null && _picked == null && _transcriptCtrl.text.trim().length < 8) {
+      setState(() => _error = 'Attach a recording/transcript file or paste the call transcript.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final Map<String, dynamic> res;
+      if (sample != null) {
+        res = await widget.api.analyzeVoiceTranscript(
+          transcript: '${sample['transcript'] ?? ''}',
+          caller: sample['caller'] as String?,
+          durationSeconds: (sample['duration_seconds'] as num?)?.toDouble(),
+        );
+        setState(() {
+          _transcriptCtrl.text = '${sample['transcript'] ?? ''}';
+          _callerCtrl.text = '${sample['caller'] ?? ''}';
+          _picked = null;
+        });
+      } else if (_picked != null) {
+        res = await widget.api.analyzeVoiceFile(
+          bytes: _picked!.bytes ?? [],
+          filename: _picked!.name,
+          transcript: _transcriptCtrl.text.trim(),
+          caller: _callerCtrl.text.trim(),
+        );
+      } else {
+        res = await widget.api.analyzeVoiceTranscript(
+          transcript: _transcriptCtrl.text.trim(),
+          caller: _callerCtrl.text.trim(),
+        );
+      }
+      if (mounted) setState(() => _result = res);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _activateProtection() async {
+    final res = _result;
+    if (res == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.activateEmergency(
+        reason: 'Suspicious voice call: ${res['verdict']}',
+        voiceAnalysisId: res['analysis_id'] as String?,
+      );
+      widget.onProtectionActivated?.call();
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: _red,
+            content: Text('Emergency Protection activated from voice call evidence.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    final highlights = (result?['highlights'] as List<dynamic>?) ?? [];
+    final guidance = (result?['safety_guidance'] as List<dynamic>?) ?? [];
+    final score = (result?['risk_score'] as num?)?.toInt() ?? 0;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.92,
+        minChildSize: 0.6,
+        maxChildSize: 0.96,
+        builder: (_, scrollCtrl) => ListView(
+          controller: scrollCtrl,
+          padding: EdgeInsets.only(
+            left: 20, right: 20, top: 14,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 28,
+          ),
+          children: [
+            Center(
+              child: Container(width: 38, height: 4,
+                  decoration: BoxDecoration(color: _hairline, borderRadius: BorderRadius.circular(4))),
+            ),
+            const SizedBox(height: 16),
+            _sectionTitle('AI Voice Scam Detector', icon: Icons.mic_none_rounded),
+            const SizedBox(height: 4),
+            const Text(
+              'Upload a call recording (plus transcript) or paste what the caller said. '
+              'Every suspicious statement is highlighted with its timestamp.',
+              style: TextStyle(fontSize: 12.5, color: _secondary, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: _pickFile,
+              icon: const Icon(Icons.attach_file, size: 16),
+              label: Text(_picked == null
+                  ? 'Attach audio / transcript file'
+                  : 'Attached: ${_picked!.name}'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _callerCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Caller ID / claimed identity (optional)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _transcriptCtrl,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Call transcript',
+                hintText: 'Paste the phone conversation here…',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _busy ? null : () => _analyze(),
+                icon: const Icon(Icons.shield_outlined, size: 17),
+                label: Text(_busy ? 'Analysing…' : 'Analyse Voice Sample'),
+                style: FilledButton.styleFrom(backgroundColor: _red),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text('$_error', style: const TextStyle(fontSize: 12, color: _red)),
+            ],
+            if (_samples.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Text('Demo calls', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _secondary)),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 38,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _samples.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => ActionChip(
+                    label: Text('${_samples[i]['title'] ?? 'Sample'}', style: const TextStyle(fontSize: 11.5)),
+                    onPressed: _busy ? null : () => _analyze(sample: _samples[i] as Map<String, dynamic>),
+                  ),
+                ),
+              ),
+            ],
+            if (result != null) ...[
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(16)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('$score', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: _scoreColor(score))),
+                        const Text(' / 100', style: TextStyle(fontSize: 13, color: _secondary)),
+                        const Spacer(),
+                        if (score >= 60)
+                          TextButton.icon(
+                            onPressed: _busy ? null : _activateProtection,
+                            icon: const Icon(Icons.warning_amber_rounded, size: 16),
+                            label: const Text('Emergency Protection'),
+                            style: TextButton.styleFrom(foregroundColor: _red),
+                          ),
+                      ],
+                    ),
+                    Text('${result['verdict'] ?? ''}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text('${result['summary'] ?? ''}', style: const TextStyle(fontSize: 12.5, color: _ink, height: 1.4)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _sectionTitle('Highlighted Statements', icon: Icons.highlight_outlined),
+              const SizedBox(height: 8),
+              ...((result['sentences'] as List<dynamic>?) ?? []).map((s) {
+                final map = s as Map<String, dynamic>;
+                final text = '${map['text'] ?? ''}';
+                final sScore = (map['risk_score'] as num?)?.toInt() ?? 0;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: _surface,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            map['timestamp_label'] != null ? 'At ${map['timestamp_label']}' : 'Statement',
+                            style: const TextStyle(fontSize: 11, color: _secondary),
+                          ),
+                          const Spacer(),
+                          Text('$sScore/100', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _scoreColor(sScore))),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      RichText(
+                        text: TextSpan(
+                          style: const TextStyle(fontSize: 12.5, color: _ink, height: 1.45),
+                          children: _highlightedMessage(text, highlights),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              _sectionTitle('What To Do', icon: Icons.check_circle_outline),
+              const SizedBox(height: 6),
+              ...guidance.map((g) => Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.check_circle_outline, size: 15, color: _green),
+                    const SizedBox(width: 7),
+                    Expanded(child: Text('$g', style: const TextStyle(fontSize: 12, color: _secondary))),
+                  ],
+                ),
+              )),
+              const Text('Official helpline: 1930 · cybercrime.gov.in',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _red)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class AgreementAnalyzerSheet extends StatefulWidget {
+  const AgreementAnalyzerSheet({super.key, required this.api});
+
+  final KavachApi api;
+
+  @override
+  State<AgreementAnalyzerSheet> createState() => _AgreementAnalyzerSheetState();
+}
+
+class _AgreementAnalyzerSheetState extends State<AgreementAnalyzerSheet> {
+  final _textCtrl = TextEditingController();
+  final _appCtrl = TextEditingController();
+  List<dynamic> _samples = [];
+  Map<String, dynamic>? _result;
+  PlatformFile? _picked;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSamples();
+  }
+
+  Future<void> _loadSamples() async {
+    try {
+      final samples = await widget.api.agreementExamples();
+      if (mounted) setState(() => _samples = samples);
+    } catch (_) {}
+  }
+
+  Future<void> _pickFile() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'docx', 'txt', 'md'],
+      withData: true,
+    );
+    if (res != null && res.files.isNotEmpty) {
+      setState(() {
+        _picked = res.files.first;
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _analyze({Map<String, dynamic>? sample}) async {
+    if (sample == null && _picked == null && _textCtrl.text.trim().length < 20) {
+      setState(() => _error = 'Upload a loan agreement or paste at least 20 characters.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final Map<String, dynamic> res;
+      if (sample != null) {
+        res = await widget.api.analyzeAgreementText(
+          text: '${sample['text'] ?? ''}',
+          filename: sample['filename'] as String?,
+          appName: sample['app_name'] as String?,
+        );
+        setState(() {
+          _textCtrl.text = '${sample['text'] ?? ''}';
+          _appCtrl.text = '${sample['app_name'] ?? ''}';
+          _picked = null;
+        });
+      } else if (_picked != null) {
+        res = await widget.api.analyzeAgreementFile(
+          bytes: _picked!.bytes ?? [],
+          filename: _picked!.name,
+          appName: _appCtrl.text.trim(),
+        );
+      } else {
+        res = await widget.api.analyzeAgreementText(
+          text: _textCtrl.text.trim(),
+          appName: _appCtrl.text.trim(),
+        );
+      }
+      if (mounted) setState(() => _result = res);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    final fields = (result?['fields'] as Map<String, dynamic>?) ?? {};
+    final highlights = (result?['highlights'] as List<dynamic>?) ?? [];
+    final score = (result?['risk_score'] as num?)?.toInt() ?? 0;
+    final comp = fields['amount_comparison'] as Map<String, dynamic>?;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.92,
+        minChildSize: 0.6,
+        maxChildSize: 0.96,
+        builder: (_, scrollCtrl) => ListView(
+          controller: scrollCtrl,
+          padding: EdgeInsets.only(
+            left: 20, right: 20, top: 14,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 28,
+          ),
+          children: [
+            Center(
+              child: Container(width: 38, height: 4,
+                  decoration: BoxDecoration(color: _hairline, borderRadius: BorderRadius.circular(4))),
+            ),
+            const SizedBox(height: 16),
+            _sectionTitle('Smart Loan Agreement Analyzer', icon: Icons.description_outlined),
+            const SizedBox(height: 4),
+            const Text(
+              'Upload a PDF/DOCX/TXT loan agreement. Extracts actual interest rate, processing fee, '
+              'hidden charges, repayment amount, late penalties, tenure and permissions.',
+              style: TextStyle(fontSize: 12.5, color: _secondary, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: _pickFile,
+              icon: const Icon(Icons.attach_file, size: 16),
+              label: Text(_picked == null ? 'Attach agreement (.pdf / .docx / .txt)' : 'Attached: ${_picked!.name}'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _appCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Lender / app name (optional)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _textCtrl,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Or paste agreement clauses',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _busy ? null : () => _analyze(),
+                icon: const Icon(Icons.search_rounded, size: 17),
+                label: Text(_busy ? 'Extracting clauses…' : 'Analyse Agreement'),
+                style: FilledButton.styleFrom(backgroundColor: _blue),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text('$_error', style: const TextStyle(fontSize: 12, color: _red)),
+            ],
+            if (_samples.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const Text('Sample agreements', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _secondary)),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 38,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _samples.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => ActionChip(
+                    label: Text('${_samples[i]['title'] ?? 'Sample'}', style: const TextStyle(fontSize: 11.5)),
+                    onPressed: _busy ? null : () => _analyze(sample: _samples[i] as Map<String, dynamic>),
+                  ),
+                ),
+              ),
+            ],
+            if (result != null) ...[
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(16)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$score', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: _scoreColor(score))),
+                    Text('${result['risk_category'] ?? ''} · ${result['app_name'] ?? ''}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text('${result['summary'] ?? ''}', style: const TextStyle(fontSize: 12.5, height: 1.4)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _fieldChip('Interest', fields['annual_interest_rate_pct'] != null ? '${fields['annual_interest_rate_pct']}% p.a.' : '—'),
+                  _fieldChip('Processing fee', fields['processing_fee_amount'] != null ? '₹${fields['processing_fee_amount']}' : '—'),
+                  _fieldChip('Repayment', fields['repayment_amount_value'] != null ? '₹${fields['repayment_amount_value']}' : '—'),
+                  _fieldChip('Duration', fields['tenure_days'] != null ? '${fields['tenure_days']} days' : '—'),
+                  if (comp != null) _fieldChip('Disbursed / Advertised', '₹${comp['disbursed']} / ₹${comp['advertised']}'),
+                  _fieldChip('Hidden charges', '${((fields['hidden_charges'] as List<dynamic>?) ?? []).length}'),
+                  _fieldChip('Late penalties', '${((fields['late_payment_penalties'] as List<dynamic>?) ?? []).length}'),
+                  _fieldChip('Permissions', '${((fields['sensitive_permissions'] as List<dynamic>?) ?? []).length}'),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _sectionTitle('Extracted Clauses', icon: Icons.highlight_outlined),
+              const SizedBox(height: 8),
+              ...highlights.map((h) {
+                final map = h as Map<String, dynamic>;
+                final level = '${map['risk_level'] ?? 'low'}';
+                final color = level == 'high' ? _red : level == 'medium' ? _amber : _secondary;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(14)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: Text('${map['label'] ?? ''}',
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
+                          Text('${level.toUpperCase()} · p.${map['page'] ?? 1}',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color)),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      RichText(
+                        text: TextSpan(
+                          style: const TextStyle(fontSize: 12, color: _ink, height: 1.4),
+                          children: [TextSpan(
+                            text: '${map['excerpt'] ?? ''}',
+                            style: TextStyle(backgroundColor: color.withValues(alpha: 0.14)),
+                          )],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('${map['explanation'] ?? ''}',
+                          style: const TextStyle(fontSize: 11, color: _secondary)),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 6),
+              Text('${result['recommendation'] ?? ''}',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _ink)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fieldChip(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 10.5, color: _secondary)),
+          Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+        ],
       ),
     );
   }

@@ -30,6 +30,8 @@ COLLECTIONS = [
     "simulation_scenarios",
     "conversation_analyses",
     "emergency_sessions",
+    "voice_analyses",
+    "agreement_analyses",
 ]
 
 
@@ -86,7 +88,7 @@ def _apply_update(doc: dict[str, Any], update: dict[str, Any]) -> None:
 
 class KavachDatabase:
     """
-    Unified repository supporting all 21 KAVACH MongoDB collections.
+    Unified repository supporting all 23 KAVACH MongoDB collections.
     - Uses real MongoDB via PyMongo when MONGODB_URL is configured and reachable.
     - Automatically falls back to a thread-safe, JSON-persisted Mongo-compatible
       in-memory store so the ecosystem runs cleanly with zero external setup.
@@ -135,6 +137,8 @@ class KavachDatabase:
         self._mongo_db["conversation_analyses"].create_index("analysis_id", unique=True)
         self._mongo_db["emergency_sessions"].create_index("session_id", unique=True)
         self._mongo_db["emergency_sessions"].create_index("status")
+        self._mongo_db["voice_analyses"].create_index("analysis_id", unique=True)
+        self._mongo_db["agreement_analyses"].create_index("analysis_id", unique=True)
 
     def _load_local(self) -> None:
         with self._lock:

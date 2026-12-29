@@ -26,3 +26,19 @@ export async function apiPatch(path, body = {}) {
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`)
   return res.json()
 }
+
+export async function apiUpload(path, formData) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    body: formData,
+  })
+  if (!res.ok) {
+    let detail = `API ${res.status}: ${path}`
+    try {
+      const err = await res.json()
+      if (err?.detail) detail = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail)
+    } catch {}
+    throw new Error(detail)
+  }
+  return res.json()
+}

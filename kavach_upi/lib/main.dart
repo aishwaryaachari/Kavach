@@ -588,6 +588,27 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openVoiceSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => VoiceDetectorSheet(
+        api: widget.api,
+        onProtectionActivated: _refresh,
+      ),
+    );
+  }
+
+  void _openAgreementSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AgreementAnalyzerSheet(api: widget.api),
+    );
+  }
+
   void _openEmergencySheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -976,6 +997,35 @@ class _HomeScreenState extends State<HomeScreen> {
                           title: 'Emergency Mode',
                           subtitle: 'Pause payments & get help',
                           onTap: _openEmergencySheet,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _SafetyToolCard(
+                          icon: Icons.mic_none_rounded,
+                          tint: _appleRed,
+                          title: 'Voice Scam Detector',
+                          subtitle: 'Spot fake bank calls',
+                          onTap: _openVoiceSheet,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _SafetyToolCard(
+                          icon: Icons.description_outlined,
+                          tint: _appleBlue,
+                          title: 'Agreement Analyzer',
+                          subtitle: 'Read loan fine print',
+                          onTap: _openAgreementSheet,
                         ),
                       ),
                     ],

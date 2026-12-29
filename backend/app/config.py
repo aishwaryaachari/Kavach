@@ -18,7 +18,7 @@ class Settings(BaseModel):
         "LOCAL_STORE_PATH",
         str(Path(__file__).resolve().parent.parent / "data" / "kavach_store.json"),
     )
-    jwt_secret: str = os.getenv("JWT_SECRET", "kavach-sim-dev-secret-key-2026")
+    jwt_secret: str = os.getenv("JWT_SECRET", "kavach-sim-dev-secret-key-2026-hs256")
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = int(os.getenv("JWT_EXPIRE_MINUTES", "720"))
 

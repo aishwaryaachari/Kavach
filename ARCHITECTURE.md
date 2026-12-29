@@ -21,18 +21,20 @@
               │  ├── Lending & Digital Loan App X-Ray Service
               │  ├── Intelligence Engine (IF, XGBoost/RF, Drift, Scam DNA, NetworkX, Lifecycle)
               │  ├── 9-Agent Investigation Orchestrator (StateGraph / LangGraph compatible)
-              │  ├── Explainable Conversation Scam Detector (offline NLP/rules)
-              │  ├── Emergency Protection Service (payment freeze + complaint draft)
+               │  ├── Explainable Conversation Scam Detector (offline NLP/rules)
+               │  ├── AI Voice Scam Detector (audio metadata + transcript phrase rules)
+               │  ├── Smart Loan Agreement Analyzer (PDF/DOCX/TXT clause extraction + X-Ray)
+               │  ├── Emergency Protection Service (payment freeze + complaint draft)
               │  └── Deterministic Synthetic Seed & Scam Lifecycle Simulator
               ▼
    ┌──────────────────────────────────────────────────────────────┐
-   │  Data Layer (21 MongoDB Collections)                         │
+   │  Data Layer (23 MongoDB Collections)                         │
    │  PyMongo/MongoDB when MONGODB_URL is set, or automatic       │
    │  JSON-persisted MongoDB-compatible store for zero-setup dev  │
    └──────────────────────────────────────────────────────────────┘
 ```
 
-## 2. Database Collections (21)
+## 2. Database Collections (23)
 
 | # | Collection | Purpose | Key Indexes |
 |---|---|---|---|
@@ -57,6 +59,8 @@
 | 19 | `simulation_scenarios` | Repeatable scam simulator configurations and run states | `scenario_id` (unique) |
 | 20 | `conversation_analyses` | Explainable phrase-level scam detection on pasted WhatsApp/SMS/Telegram messages | `analysis_id` (unique) |
 | 21 | `emergency_sessions` | Active/historical Emergency Protection freezes, reports, and official guidance | `session_id` (unique), `status` |
+| 22 | `voice_analyses` | Explainable voice scam reports with timestamped highlights, impersonation/OTP signals, and audio metadata | `analysis_id` (unique), `created_at` |
+| 23 | `agreement_analyses` | Extracted loan agreement clauses, highlighted excerpts, and extended X-Ray scores | `analysis_id` (unique), `created_at` |
 
 ## 3. Core API Contract Summary
 
@@ -76,8 +80,10 @@
 - `GET /api/agents/status`, `POST /api/agents/investigate/{entity_id}`
 - `GET /api/simulator/scenarios`, `POST /api/simulator/{scenario_id}/start`, `POST /api/simulator/pause`, `POST /api/simulator/reset`, `POST /api/simulator/replay`, `POST /api/simulator/demo`
 - `GET /api/conversation/examples`, `POST /api/conversation/analyze`, `GET /api/conversation/analyses` — **AI Scam Conversation Detector** (pre-payment phrase-level explanation)
-- `GET /api/emergency/resources`, `GET /api/emergency/status`, `GET /api/emergency/sessions`, `POST /api/emergency/activate`, `POST /api/emergency/deactivate`, `POST /api/emergency/report` — **Emergency Financial Protection Mode** (enforced in `/api/transactions/send` with HTTP 423)
-- `WS /ws/events` — Real-time transactions, alerts, conversation analyses, emergency protection events, agent logs, and simulator status
+- `GET /api/voice/examples`, `GET /api/voice/demo-audio/{sample_id}`, `POST /api/voice/analyze`, `POST /api/voice/analyze-transcript`, `GET /api/voice/analyses` — **AI Voice Scam Detector** (audio metadata inspection + timestamped transcript phrase highlighting; offline ASR via optional `faster-whisper`)
+- `GET /api/lending/agreement/examples`, `GET /api/lending/agreement/sample-file/{sample_id}`, `POST /api/lending/agreement/analyze`, `POST /api/lending/agreement/analyze-text`, `GET /api/lending/agreement/analyses` — **Smart Loan Agreement Analyzer** (PDF/DOCX/TXT/MD extraction, clause highlights, X-Ray extension)
+- `GET /api/emergency/resources`, `GET /api/emergency/status`, `GET /api/emergency/sessions`, `POST /api/emergency/activate`, `POST /api/emergency/deactivate`, `POST /api/emergency/report` — **Emergency Financial Protection Mode** (enforced in `/api/transactions/send` with HTTP 423; accepts `conversation_analysis_id` or `voice_analysis_id`)
+- `WS /ws/events` — Real-time transactions, alerts, conversation/voice/agreement analyses, emergency protection events, agent logs, and simulator status
 
 ## 4. End-to-End Hackathon Demonstration Script
 
@@ -88,3 +94,5 @@
 5. In the Dashboard **Investigations** tab, review the money trail (clearly separating *Observed*, *Inferred*, and *Predicted* hops), add investigator notes, and submit controlled feedback (`confirmed_suspicious` or `false_positive`).
 6. Open **Scam Message Detector** in the Dashboard (or **Scam Detector** in KAVACH UPI), paste a suspicious WhatsApp/SMS/Telegram message (or click a demo sample), and see the exact sentences, phrases, manipulation tactics, and extracted UPI IDs/links/deadlines highlighted with plain-language explanations.
 7. From a high-risk analysis, tap **Activate Emergency Protection** (or the dedicated red emergency button in KAVACH UPI). Simulated outgoing payments are paused at the backend, fraud-prevention instructions and bank-contact steps are shown, a suspicious transaction report and complaint draft are generated, and official Indian cybercrime reporting details (1930 · cybercrime.gov.in) are displayed. Deactivate protection when safe.
+8. Open **AI Voice Scam Detector** in the Dashboard (or **Voice Scam Detector** in KAVACH UPI) and run a demo call or upload an audio recording with its transcript. See timestamped highlighted phrases for fake bank/authority impersonation, OTP/PIN harvesting, urgency, and payment pressure, then activate Emergency Protection from the report.
+9. Open **Agreement Analyzer** in the Lending Platform (or **Loan Agreement Analyzer** in the Dashboard / KAVACH UPI) and upload a sample or real `.pdf`/`.docx`/`.txt` loan agreement. Review the extracted interest rate, processing fee, hidden charges, repayment amount, late penalties, tenure, sensitive permissions, and highlighted clause excerpts with page references.

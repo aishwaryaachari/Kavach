@@ -4,6 +4,7 @@ import {
   ArrowRight, BadgeCheck, Lock, LogOut, ChevronRight, RefreshCw
 } from 'lucide-react'
 import { apiGet, apiPost } from './api'
+import { AgreementAnalyzerView, XrayReportView } from './components/SafetyReports'
 
 const PERMS = [
   'READ_CONTACTS', 'READ_SMS', 'READ_CALL_LOG',
@@ -476,6 +477,8 @@ export default function App() {
             {[
               ['apply', 'Apply'],
               ['loans', 'My Loans'],
+              ['agreement', 'Agreement Analyzer'],
+              ['xray', 'X-Ray'],
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -527,6 +530,10 @@ export default function App() {
       )}
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-10 space-y-8">
+        {tab === 'agreement' && <AgreementAnalyzerView />}
+
+        {tab === 'xray' && <XrayReportView result={xrayResult} onBack={() => setTab('apply')} />}
+
         {/* TAB 1: TAKE A LOAN */}
         {tab === 'apply' && (
           <>

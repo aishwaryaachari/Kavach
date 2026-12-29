@@ -131,6 +131,15 @@ def _build_complaint_text(report: dict[str, Any]) -> str:
             f"(risk {ce.get('risk_score')}/100 — {ce.get('verdict')})",
             f"Flagged phrases: {', '.join(ce.get('flagged_phrases', [])[:10])}",
         ]
+    if report.get("voice_evidence"):
+        ve = report["voice_evidence"]
+        lines += [
+            "",
+            f"Linked voice-call analysis: {ve.get('analysis_id')} "
+            f"(risk {ve.get('risk_score')}/100 — {ve.get('verdict')})",
+            f"Claimed identities: {', '.join(ve.get('impersonation_claims', [])[:6]) or 'None detected'}",
+            f"Flagged statements: {', '.join(ve.get('flagged_phrases', [])[:10])}",
+        ]
     lines += [
         "",
         "IMMEDIATE ACTIONS (OFFICIAL INDIA GUIDANCE)",
@@ -160,6 +169,7 @@ def build_suspicious_transaction_report(
     upi_id: str | None = None,
     target_upi: str | None = None,
     conversation_analysis_id: str | None = None,
+    voice_analysis_id: str | None = None,
     reason: str | None = None,
     note: str | None = None,
     session_id: str | None = None,
@@ -229,6 +239,20 @@ def build_suspicious_transaction_report(
             if not target_upi and analysis.get("suspect_upi_ids"):
                 target_upi = analysis["suspect_upi_ids"][0]
 
+    voice_evidence = None
+    if voice_analysis_id:
+        analysis = db.find_one("voice_analyses", {"analysis_id": voice_analysis_id})
+        if analysis:
+            voice_evidence = {
+                "analysis_id": analysis["analysis_id"],
+                "caller": analysis.get("caller"),
+                "risk_score": analysis.get("risk_score"),
+                "verdict": analysis.get("verdict"),
+                "impersonation_claims": analysis.get("impersonation_claims", []),
+                "otp_requests": analysis.get("otp_requests", []),
+                "flagged_phrases": [h.get("phrase") for h in analysis.get("highlights", [])[:12]],
+            }
+
     report: dict[str, Any] = {
         "report_id": f"RPT-{secrets.token_hex(4).upper()}",
         "session_id": session_id,
@@ -244,6 +268,7 @@ def build_suspicious_transaction_report(
         "total_suspicious_amount": total_amount,
         "linked_alerts": linked_alerts,
         "conversation_evidence": conversation_evidence,
+        "voice_evidence": voice_evidence,
         "bank_steps": OFFICIAL_RESOURCES["bank_steps"],
         "immediate_instructions": OFFICIAL_RESOURCES["immediate_instructions"],
         "official_resources": OFFICIAL_RESOURCES,
@@ -302,6 +327,7 @@ def activate_emergency(
     reason: str = "Suspected fraud or coercion — temporary safety freeze",
     duration_minutes: int = 30,
     conversation_analysis_id: str | None = None,
+    voice_analysis_id: str | None = None,
     target_upi: str | None = None,
     note: str | None = None,
 ) -> dict[str, Any]:
@@ -339,10 +365,11 @@ def activate_emergency(
         upi_id=upi_id,
         target_upi=target_upi,
         conversation_analysis_id=conversation_analysis_id,
+        voice_analysis_id=voice_analysis_id,
         reason=reason,
         note=note,
         session_id=session_id,
-        create_alert=bool(target_upi or conversation_analysis_id),
+        create_alert=bool(target_upi or conversation_analysis_id or voice_analysis_id),
     )
     session["report"] = report
     session["report_generated_at"] = report["generated_at"]
